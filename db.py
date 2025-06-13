@@ -2,6 +2,8 @@ import json
 import logging
 import os
 import traceback
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from bson import ObjectId, json_util
 from flask import Response, jsonify, make_response
@@ -11,7 +13,7 @@ from pymongo import MongoClient
 class DB:
 
     DATABASE = "mongoDatabase"
-    ITEMS_PER_PAGE = 10
+    ITEMS_PER_PAGE = 100
 
     def __init__(self):
         self.client = self.__get_client()
@@ -109,7 +111,7 @@ class DB:
             if self.query_document_by_id(collection, data["_id"]).status_code == 200:
                 return self.__update_document(collection, data)
             else:
-                return make_response("data had _id but wasn't found in database", 400)
+                return make_response("data had _id but wasn't found in database", 404)
         else:
             return self.__insert_document(collection, data)
 
@@ -140,7 +142,15 @@ class DB:
             status_code = 422
             return make_response(response_object, status_code)
 
-        result = client.replace_one({"_id": object_id}, data)
+        # remove metadata from the data object so createdAt doesn't get overwritten
+        if "metadata" in data:
+            data.pop("metadata")
+        current_time = datetime.now(ZoneInfo("America/Los_Angeles")).isoformat()
+
+        result = client.update_one(
+            {"_id": object_id},
+            {"$set": {**data, "metadata.updatedAt": current_time}},
+        )
 
         if result.matched_count == 1:
             response_object = {
@@ -158,17 +168,18 @@ class DB:
             }
             status_code = 404
         elif result.matched_count > 1:
+            # MongoDB should not allow this case
             response_object = {
                 "success": False,
                 "message": f"too many documents matched id {id}",
             }
-            status_code = 400
+            status_code = 404
         elif result.modified_count == 0:
             response_object = {
                 "success": False,
                 "message": f"document with id {id} not updated",
             }
-            status_code = 400
+            status_code = 500
 
         logging.info(response_object)
         return make_response(response_object, status_code)
@@ -185,6 +196,11 @@ class DB:
         """
         logging.info(f"insert_document in {collection}")
         logging.info(data)
+
+        data["metadata"] = {
+            "createdAt": datetime.now(ZoneInfo("America/Los_Angeles")).isoformat(),
+            "updatedAt": datetime.now(ZoneInfo("America/Los_Angeles")).isoformat(),
+        }
 
         client = self.__get_collection(collection)
         result = client.insert_one(data)
@@ -250,17 +266,20 @@ class DB:
         with open("/config/resources.json") as f:
             sample_data = json.load(f)
 
+        response_data = []
         for resource in sample_data:
             for i in range(len(sample_data[resource])):
-                result = self.__get_collection(resource).insert_one(
-                    sample_data[resource][i]
+                response_data.append(
+                    self.upsert_document(
+                        resource, sample_data[resource][i]
+                    ).data.decode("utf-8")
                 )
 
-        response_object = {"success": True, "message": str(result.inserted_id)}
+        response_object = {"success": True, "message": response_data}
         return make_response(response_object, 200)
 
     def test_db(self):
-        """Upserts a document, queries the collection, queries the document,
+        """Inserts a document, queries the collection, queries the document,
         updates the document, and deletes the document"""
         collection = "test_collection"
         operations = []
@@ -285,7 +304,9 @@ class DB:
             if len(json.loads(response.data)) == 0:
                 return "query collection failed: no results"
             if json.loads(response.data)[0]["value"] != 42:
-                return f"query collection failed: wrong data\n{response.data}"
+                return (
+                    f"query collection failed: wrong data: {json.loads(response.data)}"
+                )
 
             # query the document
             operations.append("query document")
@@ -293,7 +314,9 @@ class DB:
             if response.status_code != 200:
                 return f"query document failed: {response.data}"
             if json.loads(response.data)["value"] != 42:
-                return f"query document failed: wrong data\n{response.data}"
+                return f"query document failed: wrong data: {json.loads(response.data)}"
+            if not "metadata" in json.loads(response.data):
+                return f"query document failed: metadata is null: {json.loads(response.data)}"
 
             # insert the same document again
             operations.append("insert again")
@@ -304,7 +327,7 @@ class DB:
             if data["success"] != True:
                 return f"upsert failed: {response.data}"
             if data["id"] != id:
-                return f"upsert failed: wrong id\n{response.data}"
+                return f"upsert failed: wrong id: {response.data}"
 
             # update the document
             operations.append("update")
@@ -326,9 +349,18 @@ class DB:
             if response.status_code != 200:
                 return f"query document after update failed: {response.data}"
             if json.loads(response.data)["value"] != 43:
-                return (
-                    f"query document after update failed: wrong data\n{response.data}"
-                )
+                return f"query document after update failed: wrong data: {json.loads(response.data)}"
+            if not "metadata" in json.loads(response.data):
+                return f"query document after update failed: metadata is null: {json.loads(response.data)}"
+            if not "createdAt" in json.loads(response.data)["metadata"]:
+                return f"query document after update failed: createdAt is null: {json.loads(response.data)}"
+            if not "updatedAt" in json.loads(response.data)["metadata"]:
+                return f"query document after update failed: updatedAt is null: {json.loads(response.data)}"
+            if (
+                json.loads(response.data)["metadata"]["createdAt"]
+                > json.loads(response.data)["metadata"]["updatedAt"]
+            ):
+                return f"query document after update failed: createdAt not before updatedAt: {json.loads(response.data)}"
 
             # delete the document
             operations.append("delete")
@@ -336,7 +368,7 @@ class DB:
             if response.status_code != 200:
                 return f"delete failed: {response.data}"
             if json.loads(response.data)["id"] != id:
-                return f"delete failed: wrong id\n{response.data}"
+                return f"delete failed: wrong id: {json.loads(response.data)}"
             response = self.query_document_by_id(collection, id)
             if response.status_code != 404:
                 return (
@@ -350,7 +382,7 @@ class DB:
             return f"DB test passed: {operations}"
         except Exception as e:
             self.__get_database().drop_collection(collection)
-            return f"DB test failed: {e}\n{operations}\n{traceback.format_exc()}"
+            return f"DB test failed: {operations}<pre>{e}</pre><pre>{traceback.format_exc()}</pre>"
 
     # utility methods
     def __convert_to_oid(self, id):
@@ -358,3 +390,24 @@ class DB:
             return ObjectId(id["$oid"])
         else:
             return ObjectId(id)
+
+    # migration method
+    # query all collections and generate metadata for each document
+    def generate_metadata(self):
+        collections = self.__get_database().list_collection_names()
+        for collection in collections:
+            client = self.__get_collection(collection)
+            for document in client.find():
+                if "metadata" not in document:
+                    client.update_one(
+                        {"_id": document["_id"]},
+                        {
+                            "$set": {
+                                "metadata": {
+                                    "createdAt": datetime.now().isoformat(),
+                                    "updatedAt": datetime.now().isoformat(),
+                                }
+                            }
+                        },
+                    )
+        return make_response("metadata generated", 200)
