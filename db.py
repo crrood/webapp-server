@@ -8,6 +8,8 @@ from zoneinfo import ZoneInfo
 from bson import ObjectId, json_util
 from flask import Response, jsonify, make_response
 from pymongo import MongoClient
+from pymongo.collection import Collection
+from pymongo.database import Database
 
 
 class DB:
@@ -26,10 +28,10 @@ class DB:
         client = MongoClient(mongodb_connstring)
         return client
 
-    def __get_database(self) -> MongoClient:
+    def __get_database(self) -> Database:
         return self.client[DB.DATABASE]
 
-    def __get_collection(self, collection: str) -> MongoClient:
+    def __get_collection(self, collection: str) -> Collection:
         return self.__get_database()[collection]
 
     def query_collection(
@@ -180,6 +182,13 @@ class DB:
                 "message": f"document with id {id} not updated",
             }
             status_code = 500
+        else:
+            # Fallback case to ensure variables are always defined
+            response_object = {
+                "success": False,
+                "message": f"unexpected result for document with id {id}",
+            }
+            status_code = 500
 
         logging.info(response_object)
         return make_response(response_object, status_code)
@@ -258,7 +267,7 @@ class DB:
         logging.info(response_object)
         return make_response(response_object, status_code)
 
-    def reset(self) -> str:
+    def reset(self) -> Response:
         """Drop the DB and refill with test data from resources.json"""
         logging.info("resetting DB")
         self.client.drop_database(DB.DATABASE)

@@ -3,7 +3,7 @@ import logging
 from urllib.parse import unquote
 
 from db import DB
-from flask import request
+from flask import make_response, request
 from flask_restful import Resource
 
 
@@ -22,6 +22,8 @@ class ResourceBase(Resource):
     # other methods; db.upsert_document uses the _id field in the data
     def put(self, resource_id):
         data = request.get_json()
+        if data is None:
+            return make_response({"error": "No JSON data provided"}, 400)
         return self.db.upsert_document(self.resource_name, data)
 
 
@@ -36,8 +38,8 @@ class ResourceListBase(Resource):
         args = request.args.to_dict()
         if "page" in args:
             del args["page"]
-        
-        if "query" in args:            
+
+        if "query" in args:
             parsed_query = json.loads(unquote(args["query"]))
         else:
             parsed_query = {}
@@ -46,4 +48,6 @@ class ResourceListBase(Resource):
 
     def put(self):
         data = request.get_json()
+        if data is None:
+            return make_response({"error": "No JSON data provided"}, 400)
         return self.db.upsert_document(self.resource_name, data)
