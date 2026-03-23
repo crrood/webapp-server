@@ -34,17 +34,12 @@ class ResourceListBase(Resource):
 
     def get(self):
         page_number = request.args.get("page", default=0, type=int)
+        sort_by = request.args.get("sortBy", default=None, type=str)
 
-        args = request.args.to_dict()
-        if "page" in args:
-            del args["page"]
+        query_param = request.args.get("query")
+        parsed_query = json.loads(unquote(query_param)) if query_param else {}
 
-        if "query" in args:
-            parsed_query = json.loads(unquote(args["query"]))
-        else:
-            parsed_query = {}
-
-        return self.db.query_collection(self.resource_name, page_number, parsed_query)
+        return self.db.query_collection(self.resource_name, page_number, parsed_query, sort_by=sort_by)
 
     def put(self):
         data = request.get_json()

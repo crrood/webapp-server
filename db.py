@@ -35,7 +35,7 @@ class DB:
         return self.__get_database()[collection]
 
     def query_collection(
-        self, collection: str, page_number: int, query: object = {}
+        self, collection: str, page_number: int, query: object = {}, sort_by: str = None
     ) -> Response:
         """Query ITEMS_PER_PAGE documents from a collection, offset by page_number
 
@@ -43,6 +43,7 @@ class DB:
         collection (string): Name of the db collection
         page_number (int): Offset to query from, 0-indexed
         query (object): Query to filter the results
+        sort_by (string, optional): Field to sort by descending
 
         Returns:
         (Response): Body is an array of JSON documents
@@ -54,7 +55,13 @@ class DB:
         client = self.__get_collection(collection)
 
         offset = page_number * DB.ITEMS_PER_PAGE
-        results = client.find(limit=DB.ITEMS_PER_PAGE, skip=offset, filter=query)
+        sort_args = [(sort_by, -1)] if sort_by else None
+        results = client.find(
+            limit=DB.ITEMS_PER_PAGE,
+            skip=offset,
+            filter=query,
+            sort=sort_args
+        )
 
         result_array = []
         for result in results:
