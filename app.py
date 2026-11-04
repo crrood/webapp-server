@@ -9,7 +9,7 @@ from flask_restful import Api
 from resources.ResourceFactory import ResourceFactory, ResourceListFactory
 
 app = Flask(__name__)
-app.config["JSON_SORT_KEYS"] = False
+app.json.sort_keys = False
 api = Api(app)
 db = DB()
 
