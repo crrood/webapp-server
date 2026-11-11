@@ -3,14 +3,11 @@ import logging
 import os
 
 from db import DB
-from flask import Flask, request
+from flask import Flask
 from flask_cors import CORS
-from flask_restful import Api
-from resources.ResourceFactory import ResourceFactory, ResourceListFactory
+from resources.ResourceBase import ResourceBase, ResourceListBase
 
 app = Flask(__name__)
-app.json.sort_keys = False
-api = Api(app)
 db = DB()
 
 # TODO: restrict resources to front-end container
@@ -19,25 +16,22 @@ CORS(app)
 logging.basicConfig(level=os.environ.get("LOGLEVEL", "INFO"))
 
 # add REST resources
+def register_resource(db: DB, name: str) -> None:
+    item = ResourceBase.as_view(f"{name}-item", db, name)
+    collection = ResourceListBase.as_view(f"{name}-collection", db, name)
+    app.add_url_rule(f"/{name}/<string:resource_id>", view_func=item)
+    app.add_url_rule(f"/{name}", view_func=collection)
+
+# config is mounted by docker compose
 with open("/config/resources.json", "r") as resource_file:
     resources = json.load(resource_file)
     for resource_name in resources:
-        api.add_resource(ResourceListFactory(resource_name), f"/{resource_name}")
-        api.add_resource(
-            ResourceFactory(resource_name), f"/{resource_name}/<string:resource_id>"
-        )
-
+        register_resource(db, resource_name)
 
 # landing page
 @app.route("/", methods=["GET"])
 def landing_page():
     return "Server is up and running!"
-
-
-@app.route("/echo", methods=["PUT"])
-def echo():
-    data = request.get_json()
-    return data
 
 
 # test DB
