@@ -5,7 +5,7 @@ from urllib.parse import unquote
 from flask.views import MethodView
 
 from db import DB
-from flask import make_response, request
+from flask import Response, make_response, request
 
 
 class ResourceBase(MethodView):
@@ -15,19 +15,25 @@ class ResourceBase(MethodView):
         self.resource_name = resource_name
         self.db = db
 
-    def get(self, resource_id: str):
-        return self.db.query_document_by_id(self.resource_name, resource_id)
+    def get(self, resource_id: str) -> Response:
+        result = self.db.query_document_by_id(self.resource_name, resource_id)
+        logging.info(result)
+        return make_response(result, result["statusCode"])
 
-    def delete(self, resource_id: str):
-        return self.db.delete_document_by_id(self.resource_name, resource_id)
+    def delete(self, resource_id: str) -> Response:
+        result = self.db.delete_document_by_id(self.resource_name, resource_id)
+        logging.info(result)
+        return make_response(result, result["statusCode"])
 
     # resource_id is just included here to match the method signature of the
     # other methods; db.upsert_document uses the _id field in the data
-    def put(self, resource_id: str):
+    def put(self, resource_id: str) -> Response:
         data = request.get_json()
         if data is None:
             return make_response({"error": "No JSON data provided"}, 400)
-        return self.db.upsert_document(self.resource_name, data)
+        result = self.db.upsert_document(self.resource_name, data)
+        logging.info(result)
+        return make_response(result, result["statusCode"])
 
 
 class ResourceListBase(MethodView):
@@ -44,10 +50,14 @@ class ResourceListBase(MethodView):
         query_param = request.args.get("query")
         parsed_query = json.loads(unquote(query_param)) if query_param else None
 
-        return self.db.query_collection(self.resource_name, page_number, parsed_query, sort_by=sort_by)
+        result = self.db.query_collection(self.resource_name, page_number, parsed_query, sort_by=sort_by)
+        logging.info(result)
+        return make_response(result, result["statusCode"])
 
     def put(self):
         data = request.get_json()
         if data is None:
             return make_response({"error": "No JSON data provided"}, 400)
-        return self.db.upsert_document(self.resource_name, data)
+        result = self.db.upsert_document(self.resource_name, data)
+        logging.info(result)
+        return make_response(result, result["statusCode"])

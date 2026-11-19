@@ -3,7 +3,7 @@ import logging
 import os
 
 from db import DB
-from flask import Flask
+from flask import Flask, make_response
 from flask_cors import CORS
 from resources.ResourceBase import ResourceBase, ResourceListBase
 
@@ -31,20 +31,20 @@ with open("/config/resources.json", "r") as resource_file:
 # landing page
 @app.route("/", methods=["GET"])
 def landing_page():
-    return "Server is up and running!"
+    return make_response("Server is up and running!")
 
 
 # test DB
 @app.route("/testDB")
 def test_db():
-    return db.test_db()
+    return make_response(db.test_db())
 
 
 # nuke all DB entries and replace with test data
 @app.route("/resetDB", methods=["POST", "PUT", "GET"])
 def reset_db():
-    logging.warn("resetting DB")
-    return db.reset()
+    logging.warning("resetting DB")
+    return make_response(db.reset())
 
 
 if __name__ == "__main__":
