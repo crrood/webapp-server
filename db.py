@@ -15,7 +15,7 @@ from pymongo.database import Database
 class ResponseType(TypedDict):
         success: Required[bool]
         statusCode: Required[int] # HTTP status code
-        data: NotRequired[list[dict[str, Any]]] # always present if sucess = true
+        data: NotRequired[list[dict[str, Any]]] # the actual resource, plus metadata and ID
         errorMessage: NotRequired[str] # error message, if relevant
         id: NotRequired[str] # convenience holder for the resource id
         updatedExisting: NotRequired[bool] # true if the document was updated, false if it was inserted
@@ -185,35 +185,20 @@ class DB:
             {"_id": object_id},
             {"$set": {**data, "metadata.updatedAt": current_time}},
         )
-        raw_result = dict(result.raw_result) if result.raw_result else None
 
-        if result.matched_count == 0 or not raw_result:
+        if result.matched_count == 1:
+            response_object = {
+                "success": True,
+                "statusCode": 200,
+                "id": str(object_id),
+                "updatedExisting": True,
+            }
+        elif result.matched_count == 0:
             # upstream error checking should catch this case
             response_object = {
                 "success": False,
                 "statusCode": 404,
                 "errorMessage": f"document with id {id} not found",
-            }
-        elif result.matched_count == 1 and result.raw_result:
-            response_object = {
-                "success": True,
-                "statusCode": 200,
-                "data": [raw_result],
-                "id": str(id),
-                "updatedExisting": True,
-            }
-        elif result.matched_count > 1:
-            # MongoDB should not allow this case
-            response_object = {
-                "success": False,
-                "statusCode": 404,
-                "errorMessage": f"too many documents matched id {id}",
-            }
-        elif result.modified_count == 0:
-            response_object = {
-                "success": False,
-                "statusCode": 500,
-                "errorMessage": f"document with id {id} not updated",
             }
         else:
             # Fallback case to ensure variables are always defined
@@ -238,9 +223,10 @@ class DB:
         logging.info(f"insert_document in {collection}")
         logging.info(data)
 
+        now = datetime.now(ZoneInfo("America/Los_Angeles")).isoformat()
         data["metadata"] = {
-            "createdAt": datetime.now(ZoneInfo("America/Los_Angeles")).isoformat(),
-            "updatedAt": datetime.now(ZoneInfo("America/Los_Angeles")).isoformat(),
+            "createdAt": now,
+            "updatedAt": now,
         }
 
         client = self.__get_collection(collection)
@@ -286,7 +272,6 @@ class DB:
             response_object = {
                 "success": True,
                 "statusCode": 200,
-                "errorMessage": f"deleted document with id {id}",
                 "id": str(id),
             }
         else:
@@ -328,7 +313,7 @@ class DB:
         }
         return response_object
 
-    def test_db(self):
+    def test_db(self) -> str:
         """Inserts a document, queries the collection, queries the document,
         updates the document, and deletes the document"""
         collection = "test_collection"
@@ -388,17 +373,14 @@ class DB:
             # insert the same document again
             operations.append("insert again")
             response = self.upsert_document(collection, test_data)
-            if "data" not in response:
-                raise ValueError(f"no data in response: {response}")
-            data = response["data"]
             if response["statusCode"] != 200:
-                raise ValueError(f"upsert failed: {response["data"]}")
+                raise ValueError(f"upsert failed: {response}")
             if response["success"] != True:
-                raise ValueError(f"upsert failed: {response["data"]}")
+                raise ValueError(f"upsert failed: {response}")
             if "id" not in response:
                 raise ValueError(f"no id in response: {response}")
             if response["id"] != id:
-                raise ValueError(f"upsert failed: wrong id: {response["data"]}")
+                raise ValueError(f"upsert failed: wrong id: {response}")
             log.append(f"upsert_document succeeded: {response}")
 
             # update the document
@@ -473,4 +455,4 @@ class DB:
         elif type(id) == ObjectId:
             return id
         else:
-            return ObjectId(None)
+            raise TypeError(f"Cannot convert {type(id)} to ObjectId")
