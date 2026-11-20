@@ -31,16 +31,18 @@ def landing_page():
 
 
 # test DB
-@app.route("/testDB")
-def test_db():
-    return make_response(db.test_db())
+if os.environ.get("ENV") == "dev":
+    @app.route("/testDB", methods=["GET"])
+    def test_db():
+        return make_response(db.test_db())
 
 
 # nuke all DB entries and replace with test data
-@app.route("/resetDB", methods=["POST", "PUT", "GET"])
-def reset_db():
-    logging.warning("resetting DB")
-    return make_response(db.reset())
+if os.environ.get("ENV") == "dev":
+    @app.route("/resetDB", methods=["POST"])
+    def reset_db():
+        logging.warning("resetting DB")
+        return make_response(db.reset())
 
 
 if __name__ == "__main__":
