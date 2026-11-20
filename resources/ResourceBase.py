@@ -43,7 +43,7 @@ class ResourceListBase(MethodView):
         self.resource_name = resource_name
         self.db = db
 
-    def get(self):
+    def get(self) -> Response:
         page_number = request.args.get("page", default=0, type=int)
         sort_by = request.args.get("sortBy", default="", type=str)
 
@@ -54,7 +54,7 @@ class ResourceListBase(MethodView):
         logging.info(result)
         return make_response(result, result["statusCode"])
 
-    def put(self):
+    def put(self) -> Response:
         data = request.get_json()
         if data is None:
             return make_response({"error": "No JSON data provided"}, 400)

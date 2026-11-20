@@ -4,14 +4,10 @@ import os
 
 from db import DB
 from flask import Flask, make_response
-from flask_cors import CORS
 from resources.ResourceBase import ResourceBase, ResourceListBase
 
 app = Flask(__name__)
 db = DB()
-
-# TODO: restrict resources to front-end container
-CORS(app)
 
 logging.basicConfig(level=os.environ.get("LOGLEVEL", "INFO"))
 
